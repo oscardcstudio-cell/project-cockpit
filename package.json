@@ -29,7 +29,7 @@
     "README.md"
   ],
   "scripts": {
-    "test": "node test/smoke.mjs && node test/plan.mjs && node test/commit-tag.mjs"
+    "test": "node test/smoke.mjs && node test/plan.mjs && node test/commit-tag.mjs && node test/cli.mjs"
   },
   "keywords": [
     "dashboard",

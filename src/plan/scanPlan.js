@@ -29,7 +29,9 @@ const OFF_PLAN = '·'; // outillage, pilotage, notes : n'avance aucune étape
 export function readCommits(root) {
   let raw;
   try {
-    raw = execFileSync('git', ['log', '--pretty=format:%ct|%s'], {
+    // Un enregistrement par commit (séparateur \x1e), champs séparés par \x1f :
+    // horodatage, sujet, valeur du trailer `Step` posé par cockpit-step-tag.
+    raw = execFileSync('git', ['log', '--pretty=format:%ct%x1f%s%x1f%(trailers:key=Step,valueonly,separator=%x2C)%x1e'], {
       cwd: root, encoding: 'utf8', maxBuffer: 128 * 1024 * 1024,
       stdio: ['ignore', 'pipe', 'ignore'],
     });
@@ -37,15 +39,14 @@ export function readCommits(root) {
     return []; // pas un repo git, ou git absent → le module dégrade, il ne ment pas
   }
   const out = [];
-  for (const line of raw.split('\n')) {
-    if (!line) continue;
-    const i = line.indexOf('|');
-    if (i < 0) continue;
-    const ts = Number(line.slice(0, i));
+  for (const rec of raw.split('\x1e')) {
+    const [tsRaw, subject, stepRaw] = rec.replace(/^\n/, '').split('\x1f');
+    if (!tsRaw || subject === undefined) continue;
+    const ts = Number(tsRaw);
     if (!Number.isFinite(ts)) continue;
-    const subject = line.slice(i + 1);
     const m = subject.match(/^[a-z]+(?:\(([^)]+)\))?/i);
-    out.push({ ts, subject, scope: m && m[1] ? m[1].toLowerCase() : null });
+    const step = (stepRaw || '').split(',')[0].trim() || null;
+    out.push({ ts, subject, scope: m && m[1] ? m[1].toLowerCase() : null, step });
   }
   return out;
 }
@@ -58,7 +59,10 @@ export function loadScopeMap(root, { file = '.planning/plan-map.json' } = {}) {
     const json = JSON.parse(fs.readFileSync(p, 'utf8'));
     const map = json.scopes || json;
     const norm = {};
-    for (const [k, v] of Object.entries(map)) norm[String(k).toLowerCase()] = String(v);
+    for (const [k, v] of Object.entries(map)) {
+      if (String(k).startsWith('_')) continue; // `_doc`, `_note`… : commentaires, comme dans le hook
+      norm[String(k).toLowerCase()] = String(v);
+    }
     return { map: norm, source: file, entries: Object.keys(norm).length };
   } catch {
     return { map: null, source: null, entries: 0 };
@@ -106,7 +110,10 @@ export function scanPlan(root, { now = Math.floor(Date.now() / 1000), mapFile, p
   const unmapped = { n: 0, scopes: {} };
 
   for (const c of commits) {
-    const step = c.scope ? map[c.scope] : undefined;
+    // Le trailer `Step:` tranche : il a été validé contre la table au commit
+    // (hook cockpit-step-tag), ou écrit à la main pour corriger un scope ambigu.
+    // Sans trailer, on retombe sur la table scope → étape.
+    const step = c.step ?? (c.scope ? map[c.scope] : undefined);
     if (step === OFF_PLAN) { off.n++; continue; }
     if (!step || !acc[step]) {
       unmapped.n++;
@@ -114,7 +121,8 @@ export function scanPlan(root, { now = Math.floor(Date.now() / 1000), mapFile, p
       continue;
     }
     const a = acc[step];
-    a.n++; a.scopes.add(c.scope);
+    a.n++;
+    if (c.scope) a.scopes.add(c.scope);
     if (c.ts < a.first) a.first = c.ts;
     if (c.ts > a.last) a.last = c.ts;
   }

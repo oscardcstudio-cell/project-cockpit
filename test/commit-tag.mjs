@@ -27,6 +27,15 @@ function run(message) {
 let r = run('fix(matching): seuil\n');
 assert.equal(r.code, 0, 'un scope connu ne doit pas bloquer');
 assert.match(r.msg, /^Step: D$/m, 'le trailer doit être posé');
+// Sans ligne vide, git lit « fix(matching): seuil Step: D » comme sujet.
+assert.equal(r.msg, 'fix(matching): seuil\n\nStep: D\n', 'une ligne vide doit séparer sujet et trailer');
+
+// `git commit -v` : tout ce qui suit la ligne de ciseaux est jeté par git, le
+// trailer doit donc se poser au-dessus.
+r = run('fix(matching): verbeux\n\n# Commentaire\n# ------------------------ >8 ------------------------\n# Ne pas modifier.\ndiff --git a/f b/f\n');
+assert.equal(r.code, 0);
+assert.ok(r.msg.indexOf('Step: D') !== -1 && r.msg.indexOf('Step: D') < r.msg.indexOf('>8'),
+  'le trailer doit précéder la ligne de ciseaux');
 
 // Hors plan : la valeur '·' est légitime.
 r = run('docs(notes): une idée\n');
@@ -64,9 +73,33 @@ r = run('fix(matching): z\n\nCorps.\n\nCo-Authored-By: Claude <noreply@anthropic
 assert.equal(r.code, 0);
 assert.match(r.msg, /Co-Authored-By:[^\n]*\nStep: D\n$/, 'le trailer doit finir le message');
 
+// De bout en bout, dans un vrai dépôt : git doit relire `Step` comme un trailer
+// et garder le sujet intact, avec `-m` comme avec `-v`.
+{
+  const g = (...a) => execFileSync('git', a, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+  g('init', '-q');
+  g('config', 'user.email', 't@t');
+  g('config', 'user.name', 't');
+  fs.mkdirSync(path.join(root, '.githooks'));
+  fs.writeFileSync(path.join(root, '.githooks', 'commit-msg'),
+    `#!/bin/sh\nexec "${process.execPath}" "${BIN}" "$1"\n`, { mode: 0o755 });
+  g('config', 'core.hooksPath', '.githooks');
+  const editor = path.join(root, 'editor.sh');
+  fs.writeFileSync(editor, "#!/bin/sh\n{ printf 'fix(matching): verbeux\\n'; cat \"$1\"; } > \"$1.n\" && mv \"$1.n\" \"$1\"\n", { mode: 0o755 });
+  fs.writeFileSync(path.join(root, 'f'), '1\n');
+  g('add', 'f');
+  g('commit', '-q', '-m', 'fix(matching): seuil');
+  assert.equal(g('log', '-1', '--format=%s').trim(), 'fix(matching): seuil', 'le sujet ne doit pas absorber le trailer');
+  assert.equal(g('log', '-1', '--format=%(trailers:key=Step,valueonly)').trim(), 'D', 'git doit lire Step comme trailer');
+  fs.writeFileSync(path.join(root, 'f'), '2\n');
+  g('add', 'f');
+  execFileSync('git', ['commit', '-q', '-v'], { cwd: root, stdio: 'ignore', env: { ...process.env, GIT_EDITOR: editor } });
+  assert.equal(g('log', '-1', '--format=%(trailers:key=Step,valueonly)').trim(), 'D', 'commit -v ne doit pas perdre le trailer');
+}
+
 // Projet non équipé : le hook s'efface au lieu de bloquer.
 fs.rmSync(path.join(root, '.planning/plan-map.json'));
 assert.equal(run('n\'importe quoi\n').code, 0, 'sans table, aucun blocage');
 
 fs.rmSync(root, { recursive: true, force: true });
-console.log('OK — commitStepTag : 14 assertions vertes');
+console.log('OK — commitStepTag : 20 assertions vertes');

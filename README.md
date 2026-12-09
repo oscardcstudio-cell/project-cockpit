@@ -51,6 +51,9 @@ de table. Les commits fabriqués par git (`Merge`, `Revert`, `fixup!`, `squash!`
 ne sont jamais touchés. Échappatoire explicite : écrire `Step: ·` à la main
 déclare un travail hors plan.
 
+`scanPlan()` relit ce trailer (v0.3.1) : quand un commit porte `Step:`, c'est
+lui qui décide de l'étape, avant la table scope → étape.
+
 Deux fichiers côté projet, aucun côté package :
 `.planning/launch-plan.json` (les étapes) et `.planning/plan-map.json` (la table).
 Table absente → `ok:false` avec la raison. **Le module ne devine jamais** un
@@ -69,7 +72,7 @@ Zéro serveur, zéro DB, zéro état propre → zéro divergence possible.
 
 ```bash
 # en dépendance versionnée (Docker/Railway ET clone-seul)
-npm i -D github:oscardcstudio-cell/project-cockpit#v0.3.0
+npm i -D github:oscardcstudio-cell/project-cockpit#v0.3.1
 ```
 
 ## Usage
@@ -117,7 +120,7 @@ const bloc  = buildContextBlock(model, 'marketing'); // markdown injectable
 ### Volet SessionStart (enrichir `gsd-session-bilan.js`)
 
 Le même `buildContextBlock` sert au bilan de démarrage : ajouter au hook local
-(`C:\Users\oscar\.claude\hooks\gsd-session-bilan.js` ou volet dédié) :
+(`~/.claude/hooks/gsd-session-bilan.js` ou volet dédié) :
 
 ```js
 import { scanProject } from 'project-cockpit/scan';
@@ -155,7 +158,11 @@ non standard passe sa propre carte : `scanProject(root, { domains: maCarte })`.
 ## Tests
 
 ```bash
-npm test   # test/smoke.mjs : scan fixture, phases, phase courante, contexte, rendu
+npm test   # aucune dépendance à installer
+# test/smoke.mjs      : scan fixture, phases, phase courante, contexte, rendu
+# test/plan.mjs       : scanPlan sur un dépôt git jetable (scope, trailer Step, contradictions)
+# test/commit-tag.mjs : hook commit-msg, jusqu'au trailer relu par git
+# test/cli.mjs        : binaire cockpit-generate
 ```
 
 ## Non-buts (v1)

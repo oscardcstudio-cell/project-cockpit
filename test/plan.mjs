@@ -58,6 +58,26 @@ assert.equal(r.unmapped.commits, 1, 'un scope inconnu doit rester non mappe');
 assert.equal(r.unmapped.scopes.zzz, 1, 'le scope inconnu doit etre nomme');
 assert.equal(r.totals.mapped, 7, '7 commits rattaches a une etape');
 
+// Le trailer `Step:` posé par cockpit-step-tag prime sur le scope : c'est lui
+// qui tranche quand le scope est ambigu ou absent.
+commit('fix(zzz): rattache a la main\n\nStep: A');
+commit('chore: outillage sans scope\n\nStep: ·');
+commit('feat(ui): en fait pour B\n\nStep: B');
+const t = scanPlan(root);
+const tById = Object.fromEntries(t.steps.map((s) => [s.id, s]));
+assert.equal(tById.A.commits, 2, 'Step: A doit rattacher a A malgre le scope inconnu');
+assert.equal(tById.B.commits, 7, 'Step: B doit primer sur le scope ui (→ A)');
+assert.equal(t.offPlan.commits, 2, 'Step: · doit compter hors plan, meme sans scope');
+assert.equal(t.unmapped.scopes.zzz, 1, 'un commit tague ne doit plus compter comme scope inconnu');
+assert.deepEqual(tById.B.scopes, ['campagne', 'ui'], 'les scopes reels du commit restent visibles');
+
+// Les cles `_doc`, `_note`… sont des commentaires (comme dans le hook), pas des scopes.
+fs.writeFileSync(path.join(root, '.planning/plan-map.json'), JSON.stringify({
+  _doc: 'commentaire', ui: 'A', campagne: 'B', notes: '·',
+}));
+assert.equal(loadScopeMap(root).entries, 3, 'une cle _commentaire ne compte pas comme entree');
+assert.equal(loadScopeMap(root).map._doc, undefined);
+
 // Sans table, le module refuse de deviner.
 fs.rmSync(path.join(root, '.planning/plan-map.json'));
 const noMap = scanPlan(root);
@@ -72,4 +92,4 @@ assert.equal(loadScopeMap(root).map, null, 'table absente = null, pas un objet v
 assert.deepEqual(loadSteps(root), [], 'plan absent = liste vide');
 
 fs.rmSync(root, { recursive: true, force: true });
-console.log('OK — scanPlan : 15 assertions vertes');
+console.log('OK — scanPlan : 22 assertions vertes');

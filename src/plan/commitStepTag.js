@@ -16,6 +16,7 @@
 //
 // Silencieux hors projet équipé : sans plan-map.json, le hook s'efface.
 
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -94,6 +95,17 @@ if (!step) {
 }
 
 // Cas courant : on écrit le trailer nous-mêmes, l'auteur n'a rien à faire.
-// Placé en fin de bloc de trailers (Co-Authored-By & co) pour rester conforme.
-const body = raw.replace(/\s*$/, '');
-fs.writeFileSync(msgPath, `${body}\nStep: ${step}\n`);
+// C'est git qui le place : un simple ajout en fin de fichier collait `Step:` au
+// sujet d'un message d'une ligne (git lisait alors « fix(x): y Step: D » comme
+// sujet, sans trailer), et le perdait sous la ligne de ciseaux de `commit -v`.
+// `interpret-trailers` gère la ligne vide, le bloc de trailers existant, les
+// commentaires et les ciseaux, hors dépôt compris.
+try {
+  execFileSync('git', ['interpret-trailers', '--in-place', '--trailer', `Step: ${step}`, msgPath],
+    { stdio: ['ignore', 'ignore', 'ignore'] });
+} catch {
+  // git introuvable : repli minimal, avec la ligne vide qui sépare le sujet.
+  const body = raw.replace(/\s*$/, '');
+  const sep = /\n\s*\n/.test(body) ? '\n' : '\n\n';
+  fs.writeFileSync(msgPath, `${body}${sep}Step: ${step}\n`);
+}
